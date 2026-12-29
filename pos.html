@@ -24,9 +24,13 @@ video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:
 </style></head><body>
 <div class="row">
   <h2 style="margin:4px 0">MangaSuphan POS</h2>
-  <span class="badge" id="ver">v1.4.1-ui</span>
+  <span class="badge" id="ver">v1.5.0-cloud</span>
 </div>
 <div id="status"></div>
+<div class="row" style="margin-top:6px">
+  <button class="sub" id="syncNow" type="button">อัปเดตสินค้าจากคลาวด์</button>
+  <button class="sub" id="closeShop" type="button">ปิดร้าน (อัปเดตสินค้า)</button>
+</div>
 <div class="row" style="margin-top:6px">
   <button class="sub" id="localSync" type="button">รีเฟรชข้อมูลในเครื่อง</button>
   <button class="warn" id="clearCache" type="button">ล้างแคช + รีโหลด</button>
@@ -37,9 +41,10 @@ video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:
   <div class="grid2" id="shiftSummary" style="margin-top:6px"></div>
 </div>
 
-<details class="card"><summary>ตั้งค่าการเชื่อม (พักไว้ก่อน)</summary>
-  <input id="token" type="password" placeholder="API_TOKEN (ยังไม่ใช้งาน)" autocomplete="off">
-  <small>โหมดนี้ทำงานในเครื่องล้วนๆ ยังไม่ส่ง/ดึงข้อมูลจาก Cloudflare Worker</small>
+<details class="card" id="connBox"><summary>ตั้งค่าการเชื่อมฐานข้อมูล</summary>
+  <input id="token" type="password" placeholder="API_TOKEN" autocomplete="off">
+  <small>ดึงสินค้าจาก mangasuphan-pos.poroane.workers.dev • ดึงอัตโนมัติวันละครั้ง • ค้นหาในเครื่อง</small><br>
+  <small id="syncInfo"></small>
 </details>
 
 <details class="card"><summary>เพิ่มสินค้าในเครื่อง (ชั่วคราวสำหรับเทสต์)</summary>
@@ -117,7 +122,8 @@ video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:
 <div class="card"><b>บิลล่าสุดจากเครื่องนี้</b><div id="bills"></div></div>
 
 <script>
-const APP_VER = 'v1.4.1-ui';
+const APP_VER = 'v1.5.0-cloud';
+const API_BASE = 'https://mangasuphan-pos.poroane.workers.dev';
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
@@ -138,6 +144,10 @@ let cart = [];
 let searchTimer = null;
 let stream = null;
 let scanTimer = null;
+let syncing = false;
+let cloudState = localStorage.getItem('posLastSyncDate') === localDateKey()
+  ? 'ใช้สินค้าในเครื่อง (ดึงแล้ววันนี้)'
+  : 'รออัปเดตสินค้าจากคลาวด์';
 
 const getMember = () => members.find(m => m.phone === activeMemberPhone) || null;
 const adjust = (lines, sign) => lines.forEach(l => {
@@ -146,7 +156,76 @@ const adjust = (lines, sign) => lines.forEach(l => {
 });
 
 function status() {
-  $('status').textContent = `โหมดหน้าแอป (ยังไม่เชื่อม API) • บิลรอส่ง ${queue.length} ใบ • สินค้า ${products.length} • สมาชิก ${members.length}`;
+  $('status').textContent = `${cloudState} • บิลรอส่ง ${queue.length} ใบ • สินค้า ${products.length} • สมาชิก ${members.length}`;
+}
+
+function updateSyncInfo() {
+  const last = localStorage.getItem('posLastSyncAt');
+  $('syncInfo').textContent = last
+    ? `ดึงสินค้าล่าสุด: ${new Date(last).toLocaleString('th-TH')} • ${products.length} รายการ`
+    : 'ยังไม่เคยดึงสินค้าจากคลาวด์';
+}
+
+async function syncProducts(showAlert = false) {
+  const token = (($('token')?.value) || localStorage.getItem('stockApiToken') || '').trim();
+  if (!token) {
+    cloudState = 'ยังไม่ได้ใส่ API_TOKEN';
+    status();
+    if (showAlert) alert('ใส่ API_TOKEN ในตั้งค่าการเชื่อมฐานข้อมูลก่อน');
+    return false;
+  }
+  if (syncing) return false;
+  syncing = true;
+  localStorage.setItem('stockApiToken', token);
+  cloudState = 'กำลังดึงสินค้าจากคลาวด์...';
+  status();
+  try {
+    const res = await fetch(API_BASE + '/products', {
+      headers: { 'Authorization': 'Bearer ' + token, 'X-API-Token': token },
+      cache: 'no-store'
+    });
+    if (res.status === 401) throw new Error('API_TOKEN ไม่ถูกต้อง');
+    if (!res.ok) throw new Error('เซิร์ฟเวอร์ตอบ ' + res.status);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'ดึงสินค้าไม่สำเร็จ');
+    const oldById = new Map(products.map(p => [p.id, p]));
+    products = (data.items || [])
+      .filter(item => !(item.data && item.data.deleted))
+      .map(item => {
+        const d = item.data || {};
+        const old = oldById.get(item.id);
+        return {
+          id: item.id,
+          title: item.title || d.title || '',
+          vol: d.vol ?? d.volume ?? '',
+          sku: item.sku || d.sku || '',
+          isbn: d.isbn || '',
+          pub: item.pub || d.pub || '',
+          price: Number(item.price) || Number(old?.price) || 0,
+          qty: Number(item.qty) || 0,
+          cover: item.cover || d.cover || ''
+        };
+      });
+    queue.forEach(b => (b.lines || []).forEach(l => {
+      const p = products.find(x => x.id === l.id);
+      if (p) p.qty -= l.qty;
+    }));
+    save('posProducts', products);
+    localStorage.setItem('posLastSyncDate', localDateKey());
+    localStorage.setItem('posLastSyncAt', new Date().toISOString());
+    cloudState = `ดึงสินค้าแล้ว ${products.length} รายการ`;
+    updateSyncInfo(); search(); drawCart(); status();
+    if (showAlert) alert(`อัปเดตสินค้าแล้ว ${products.length} รายการ`);
+    return true;
+  } catch (e) {
+    cloudState = 'ดึงสินค้าไม่สำเร็จ: ' + (e.message || e);
+    status();
+    if (showAlert) alert(cloudState);
+    return false;
+  } finally {
+    syncing = false;
+    status();
+  }
 }
 
 function drawMember(syncRedeemInput = true) {
@@ -220,7 +299,7 @@ function search() {
   const list = words.length
     ? products.filter(p => words.every(w => `${p.title} ${p.vol} ${p.sku} ${p.isbn}`.toLowerCase().includes(w))).slice(0, 20)
     : [];
-  $('found').innerHTML = list.map(p => `<div class="row card"><span>${esc(p.title)}<br><small>${esc(p.sku)} • ฿${p.price} • ${stockBadge(p.qty)}</small></span><button data-add="${esc(p.id)}">+</button></div>`).join('');
+  $('found').innerHTML = list.map(p => `<div class="row card"><span>${esc(p.title)}${p.vol ? ' เล่ม ' + esc(p.vol) : ''}<br><small>${esc(p.sku)}${p.pub ? ' • ' + esc(p.pub) : ''} • ${p.price ? '฿' + p.price : 'ยังไม่มีราคา'} • ${stockBadge(p.qty)}</small></span><button data-add="${esc(p.id)}">+</button></div>`).join('');
 }
 
 const sum = () => cart.reduce((a, l) => a + l.qty * l.price, 0);
@@ -375,7 +454,7 @@ document.body.addEventListener('click', async e => {
   } else if (t.dataset.add) {
     const p = products.find(x => x.id === t.dataset.add); if (!p) return;
     const line = cart.find(l => l.id === p.id);
-    if (line) line.qty++; else if (cart.length < 40) cart.push({ id: p.id, title: p.title, pub: p.pub, qty: 1, price: p.price });
+    if (line) line.qty++; else if (cart.length < 40) cart.push({ id: p.id, title: p.title + (p.vol ? ` เล่ม ${p.vol}` : ''), pub: p.pub, qty: 1, price: p.price });
     drawCart();
   } else if (t.dataset.d) {
     const l = cart[t.dataset.i]; if (!l) return;
@@ -474,15 +553,35 @@ $('localSync').onclick = () => {
   const m = getMember();
   $('mPhone').value = m ? m.phone : '';
   $('mName').value = m ? m.name : '';
+  updateSyncInfo();
   drawCart(); drawQueue(); drawBills(); drawShift(); drawMember(); search();
 };
 
+$('syncNow').onclick = () => syncProducts(true);
+$('closeShop').onclick = async () => {
+  const ok = await syncProducts(false);
+  alert(ok
+    ? `ปิดร้านเรียบร้อย\nอัปเดตสินค้าแล้ว ${products.length} รายการ\nบิลรอส่งขึ้นคลาวด์ ${queue.length} ใบ`
+    : `ปิดร้าน: อัปเดตสินค้าไม่สำเร็จ\n${cloudState}`);
+};
+
 $('token').value = localStorage.getItem('stockApiToken') || '';
-$('token').addEventListener('change', () => localStorage.setItem('stockApiToken', $('token').value.trim()));
+$('token').addEventListener('change', () => {
+  localStorage.setItem('stockApiToken', $('token').value.trim());
+  syncProducts(true);
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('pos-sw.js', { scope: './' }).catch(() => {});
 
 const initM = getMember();
 if (initM) { $('mPhone').value = initM.phone; $('mName').value = initM.name; }
 $('ver').textContent = APP_VER;
+updateSyncInfo();
 drawCart(); drawQueue(); drawBills(); drawShift(); drawMember();
+if (!$('token').value) {
+  $('connBox').open = true;
+  cloudState = 'ยังไม่ได้ใส่ API_TOKEN';
+  status();
+} else if (localStorage.getItem('posLastSyncDate') !== localDateKey()) {
+  syncProducts(false);
+}
 </script></body></html>
