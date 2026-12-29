@@ -1,3 +1,4 @@
+// trigger build
 // POS Worker
 export default {
   async fetch(request, env) {
