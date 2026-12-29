@@ -1,1 +1,17 @@
-{"background_color":"#111111","display":"standalone","icons":[{"purpose":"any","sizes":"512x512","src":"Mangasuphan_icon.png","type":"image/png"}],"name":"POS MangaSuphan","scope":"./","short_name":"POS","start_url":"./pos.html","theme_color":"#111111"}
+{
+  "name": "POS MangaSuphan",
+  "short_name": "POS",
+  "start_url": "./pos.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [
+    {
+      "src": "Mangasuphan_icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
