@@ -4,123 +4,481 @@
 <style>
 body{margin:0 auto;max-width:640px;padding:12px;background:#0f172a;color:#f8fafc;font:16px/1.4 system-ui,sans-serif}
 input,select,button{font:inherit;border-radius:10px;border:1px solid #334155;background:#0b1220;color:#f8fafc;padding:10px;box-sizing:border-box}
-input,select{width:100%;margin:4px 0}button{background:#334155;font-weight:700}
+input,select{width:100%;margin:4px 0}button{background:#334155;font-weight:700;cursor:pointer}button:disabled{opacity:.5}
 .go{background:#22c55e;color:#06110a;width:100%;padding:14px}
+.warn{background:#7c2d12;color:#ffedd5;border-color:#c2410c}
+.sub{background:#1e293b;border-color:#475569}
 .card{background:#1e293b;border-radius:14px;padding:12px;margin:10px 0}
-.row{display:flex;gap:8px;align-items:center}.row>span{flex:1;min-width:0}.num{width:90px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>span{flex:1;min-width:0}.num{width:90px}
+.qbtn{flex:1;min-width:68px;padding:8px;font-size:14px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;background:#334155;color:#f8fafc}
+.badge.low{background:#991b1b;color:#fecaca}
+.badge.ok{background:#14532d;color:#bbf7d0}
 small{color:#cbd5e1}#status{color:#f59e0b;font-weight:700}
+video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 </style></head><body>
-<h2 style="margin:4px 0">MangaSuphan POS</h2><div id="status"></div>
-<div class="row"><button id="sync">ส่งบิล + โหลดสินค้า</button></div>
-<details class="card"><summary>ตั้งค่า</summary><input id="token" type="password" placeholder="API_TOKEN"></details>
-<div class="card"><input id="q" placeholder="ค้นชื่อ / SKU / ISBN"><div id="found"></div></div>
-<div class="card"><b>ตะกร้า</b><div id="cart"></div>
+<div class="row">
+  <h2 style="margin:4px 0">MangaSuphan POS</h2>
+  <span class="badge" id="ver">v1.4.1-ui</span>
+</div>
+<div id="status"></div>
+<div class="row" style="margin-top:6px">
+  <button class="sub" id="localSync" type="button">รีเฟรชข้อมูลในเครื่อง</button>
+  <button class="warn" id="clearCache" type="button">ล้างแคช + รีโหลด</button>
+</div>
+
+<div class="card">
+  <b>สรุปยอดกะวันนี้ (เครื่องนี้)</b>
+  <div class="grid2" id="shiftSummary" style="margin-top:6px"></div>
+</div>
+
+<details class="card"><summary>ตั้งค่าการเชื่อม (พักไว้ก่อน)</summary>
+  <input id="token" type="password" placeholder="API_TOKEN (ยังไม่ใช้งาน)" autocomplete="off">
+  <small>โหมดนี้ทำงานในเครื่องล้วนๆ ยังไม่ส่ง/ดึงข้อมูลจาก Cloudflare Worker</small>
+</details>
+
+<details class="card"><summary>เพิ่มสินค้าในเครื่อง (ชั่วคราวสำหรับเทสต์)</summary>
+  <input id="pTitle" placeholder="ชื่อเรื่อง / เล่ม">
+  <div class="row">
+    <input id="pSku" placeholder="SKU / ISBN" style="flex:1;min-width:140px">
+    <input id="pPrice" type="number" inputmode="numeric" min="0" placeholder="ราคา" style="width:110px">
+    <input id="pQty" type="number" inputmode="numeric" min="0" placeholder="จำนวน" style="width:110px">
+  </div>
+  <button class="sub" id="pAdd" type="button">เพิ่มเข้าสต็อกในเครื่อง</button>
+</details>
+
+<details class="card" id="queueBox"><summary>บิลรอเชื่อม API (<span id="qCount">0</span>)</summary>
+  <div id="queueList"></div>
+</details>
+
+<div class="card">
+  <div class="row"><b>สมาชิก</b><span id="memberBadge"></span></div>
+  <div class="row" style="margin-top:4px">
+    <input id="mPhone" inputmode="tel" placeholder="เบอร์โทรสมาชิก (เช่น 0812345678)" style="flex:1;min-width:170px">
+    <button class="sub" id="mFind" type="button">ค้นหา/เลือก</button>
+  </div>
+  <div class="row">
+    <input id="mName" placeholder="ชื่อสมาชิก" style="flex:1;min-width:170px">
+    <button class="sub" id="mSave" type="button">บันทึก/สมัคร</button>
+    <button class="warn" id="mClear" type="button">ล้างเลือก</button>
+  </div>
+  <div id="mResults"></div>
+  <div id="redeemBox" style="display:none;margin-top:6px">
+    <label>ใช้แต้มแลกส่วนลด (1 แต้ม = 1 บาท, ไม่มีหมดอายุ)
+      <input id="redeemPts" type="number" inputmode="numeric" min="0" value="0">
+    </label>
+    <div class="row">
+      <button class="qbtn sub" type="button" data-pts="max">ใช้สูงสุด</button>
+      <button class="qbtn sub" type="button" data-pts="0">ไม่ใช้แต้ม</button>
+    </div>
+    <small id="ptsPreview"></small>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <input id="q" placeholder="ค้นชื่อ / SKU / ISBN" style="flex:1;min-width:180px">
+    <button class="sub" id="scanBtn" type="button">สแกนกล้อง</button>
+  </div>
+  <div id="scanWrap" style="display:none">
+    <video id="cam" playsinline muted></video>
+    <div class="row" style="margin-top:6px">
+      <button class="warn" id="stopScan" type="button">ปิดกล้อง</button>
+      <small id="scanMsg"></small>
+    </div>
+  </div>
+  <div id="found"></div>
+</div>
+
+<div class="card">
+  <div class="row"><b>ตะกร้า</b><button class="warn" id="clearCart" type="button">ล้างตะกร้า</button></div>
+  <div id="cart"></div>
+  <label>หมายเหตุ / เลขบิลอ้างอิง<input id="note" placeholder="เช่น ขายยกชุด / โอนสลิป 1234"></label>
   <label>ส่วนลด (บาท)<input id="discount" type="number" inputmode="numeric" min="0"></label>
   <select id="pay"><option>เงินสด</option><option>โอน</option></select>
-  <label>รับเงิน<input id="received" type="number" inputmode="numeric" min="0"></label>
-  <h2 id="total"></h2><button class="go" id="checkout">จบการขาย</button></div>
+  <div id="cashBox">
+    <label>รับเงิน<input id="received" type="number" inputmode="numeric" min="0"></label>
+    <div class="row">
+      <button class="qbtn sub" type="button" data-quick="exact">พอดี</button>
+      <button class="qbtn sub" type="button" data-quick="100">100</button>
+      <button class="qbtn sub" type="button" data-quick="500">500</button>
+      <button class="qbtn sub" type="button" data-quick="1000">1000</button>
+    </div>
+  </div>
+  <h2 id="total"></h2>
+  <button class="go" id="checkout">จบการขาย</button>
+</div>
+
 <div class="card"><b>บิลล่าสุดจากเครื่องนี้</b><div id="bills"></div></div>
+
 <script>
-const API = 'https://stockstore.poroane.workers.dev';
+const APP_VER = 'v1.4.1-ui';
 const $ = id => document.getElementById(id);
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let products = load('posProducts', []), queue = load('posQueue', []), bills = load('posBills', []), cart = [], busy = false, error = '';
+const normPhone = s => String(s ?? '').replace(/\D+/g, '');
+const localDateKey = iso => {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
-async function api(path, body) {
-  const r = await fetch(API + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + $('token').value.trim(), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
-  if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 100));
-  return r.json();
-}
-const adjust = (lines, sign) => lines.forEach(l => { const p = products.find(x => x.id === l.id); if (p) { p.qty += sign * l.qty; if (!p.price) p.price = l.price; } });
+let products = load('posProducts', []);
+let queue = load('posQueue', []);
+let bills = load('posBills', []);
+let members = load('posMembers', []);
+let activeMemberPhone = load('posActiveMember', '');
+let cart = [];
+let searchTimer = null;
+let stream = null;
+let scanTimer = null;
+
+const getMember = () => members.find(m => m.phone === activeMemberPhone) || null;
+const adjust = (lines, sign) => lines.forEach(l => {
+  const p = products.find(x => x.id === l.id);
+  if (p) { p.qty += sign * l.qty; if (!p.price) p.price = l.price; }
+});
+
 function status() {
-  $('status').textContent = `${navigator.onLine ? 'ออนไลน์' : 'ออฟไลน์'} • บิลรอส่ง ${queue.length} ใบ • สินค้า ${products.length}${error ? ' • ' + error : ''}`;
+  $('status').textContent = `โหมดหน้าแอป (ยังไม่เชื่อม API) • บิลรอส่ง ${queue.length} ใบ • สินค้า ${products.length} • สมาชิก ${members.length}`;
 }
-async function flush() {
-  while (queue.length) { await api('/sales', queue[0]); queue.shift(); save('posQueue', queue); drawBills(); }
-}
-async function sync(reload) {
-  if (busy || !$('token').value) return;
-  busy = true; error = '';
-  try {
-    await flush();
-    if (reload) {
-      const { items } = await api('/items');
-      products = items.filter(x => !x.deleted).map(x => ({ id: x.id, title: x.title, vol: x.vol || '', sku: x.sku, isbn: x.isbn || '', pub: x.pub || '', price: Number(x.price) || 0, qty: Number(x.qty) || 0 }));
-      queue.forEach(b => adjust(b.lines, -1));
-      save('posProducts', products);
-    }
-  } catch (e) { error = e.message; }
-  busy = false; status(); search(); drawBills();
-}
-function search() {
-  const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = words.length ? products.filter(p => words.every(w => `${p.title} ${p.vol} ${p.sku} ${p.isbn}`.toLowerCase().includes(w))).slice(0, 20) : [];
-  $('found').innerHTML = list.map(p => `<div class="row card"><span>${esc(p.title)}<br><small>${esc(p.sku)} • ฿${p.price} • เหลือ ${p.qty}</small></span><button data-add="${esc(p.id)}">+</button></div>`).join('');
-}
-const sum = () => cart.reduce((a, l) => a + l.qty * l.price, 0);
-const total = () => Math.max(0, sum() - (Number($('discount').value) || 0));
-function showTotal() {
-  const got = Number($('received').value) || 0;
-  $('total').textContent = `รวม ฿${total()}` + ($('pay').value === 'เงินสด' && got ? ` • ทอน ฿${got - total()}` : '');
-}
-function drawCart() {
-  $('cart').innerHTML = cart.map((l, i) => `<div class="card">${esc(l.title)}<div class="row">
-    <button data-i="${i}" data-d="-1">−</button><b>${l.qty}</b><button data-i="${i}" data-d="1">+</button><span></span>
-    ฿<input class="num" type="number" inputmode="numeric" min="0" data-price="${i}" value="${l.price || ''}" placeholder="ราคา"></div></div>`).join('');
+
+function drawMember(syncRedeemInput = true) {
+  const m = getMember();
+  if (m) {
+    $('memberBadge').innerHTML = `<span class="badge ok">${esc(m.name)} • ${m.points} แต้ม</span>`;
+    $('redeemBox').style.display = '';
+    const maxRedeem = Math.min(m.points, Math.max(0, sum() - discountVal()));
+    const rawPts = Math.max(0, Math.floor(Number($('redeemPts').value) || 0));
+    const cur = Math.min(rawPts, maxRedeem);
+    if (syncRedeemInput && document.activeElement !== $('redeemPts')) $('redeemPts').value = cur;
+    const base = Math.max(0, sum() - discountVal() - cur);
+    const earn = Math.floor(base / 100);
+    $('ptsPreview').textContent = `ใช้ได้สูงสุด ${maxRedeem} แต้ม • บิลนี้จะได้ +${earn} แต้ม (100 บ. = 1 แต้ม, ไม่มีหมดอายุ)`;
+  } else {
+    $('memberBadge').innerHTML = '<span class="badge">ลูกค้าทั่วไป</span>';
+    $('redeemBox').style.display = 'none';
+    $('redeemPts').value = 0;
+    $('ptsPreview').textContent = '';
+  }
   showTotal();
 }
+
+function upsertMember(phone, name, deltaPoints = 0) {
+  const p = normPhone(phone);
+  if (!p) return null;
+  let m = members.find(x => x.phone === p);
+  if (!m) {
+    m = { phone: p, name: (name || p).trim(), points: 0 };
+    members.push(m);
+  } else if (name && name.trim()) {
+    m.name = name.trim();
+  }
+  m.points = Math.max(0, (Number(m.points) || 0) + (Number(deltaPoints) || 0));
+  save('posMembers', members);
+  return m;
+}
+
+function renderMemberList(list) {
+  $('mResults').innerHTML = list.slice(0, 8).map(m => `<div class="row card"><span><b>${esc(m.name)}</b> <small>${esc(m.phone)}</small><br><span class="badge ok">${m.points} แต้ม</span></span><button class="sub" type="button" data-pick-member="${esc(m.phone)}">เลือก</button></div>`).join('');
+}
+
+function drawShift() {
+  const today = localDateKey();
+  const valid = bills.filter(b => !b.voided && localDateKey(b.createdAt) === today);
+  const cash = valid.filter(b => b.pay === 'เงินสด').reduce((a, b) => a + (Number(b.total) || 0), 0);
+  const transfer = valid.filter(b => b.pay === 'โอน').reduce((a, b) => a + (Number(b.total) || 0), 0);
+  $('shiftSummary').innerHTML = `
+    <div class="card" style="margin:0">เงินสด<br><b>฿${cash}</b></div>
+    <div class="card" style="margin:0">โอน<br><b>฿${transfer}</b></div>
+    <div class="card" style="margin:0">รวมสุทธิ<br><b>฿${cash + transfer}</b></div>
+    <div class="card" style="margin:0">บิลสำเร็จ<br><b>${valid.length} ใบ</b></div>
+  `;
+}
+
+function drawQueue() {
+  $('qCount').textContent = queue.length;
+  $('queueList').innerHTML = queue.length
+    ? queue.map(b => `<div class="row card"><span><b>฿${b.total}</b> (${esc(b.pay)})<br><small>${new Date(b.createdAt).toLocaleTimeString('th-TH')} • ${b.lines.length} รายการ${b.note ? ' • ' + esc(b.note) : ''}</small></span><span class="badge">รอเชื่อม</span></div>`).join('')
+    : '<small>ไม่มีบิลค้าง</small>';
+}
+
+function stockBadge(qty) {
+  if (qty <= 0) return '<span class="badge low">หมด</span>';
+  if (qty <= 2) return `<span class="badge low">เหลือ ${qty}</span>`;
+  return `<span class="badge">เหลือ ${qty}</span>`;
+}
+
+function search() {
+  const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = words.length
+    ? products.filter(p => words.every(w => `${p.title} ${p.vol} ${p.sku} ${p.isbn}`.toLowerCase().includes(w))).slice(0, 20)
+    : [];
+  $('found').innerHTML = list.map(p => `<div class="row card"><span>${esc(p.title)}<br><small>${esc(p.sku)} • ฿${p.price} • ${stockBadge(p.qty)}</small></span><button data-add="${esc(p.id)}">+</button></div>`).join('');
+}
+
+const sum = () => cart.reduce((a, l) => a + l.qty * l.price, 0);
+const discountVal = () => Math.max(0, Number($('discount').value) || 0);
+const redeemVal = () => {
+  const m = getMember();
+  if (!m) return 0;
+  const maxRedeem = Math.min(m.points, Math.max(0, sum() - discountVal()));
+  return Math.max(0, Math.min(Math.floor(Number($('redeemPts').value) || 0), maxRedeem));
+};
+const total = () => Math.max(0, sum() - discountVal() - redeemVal());
+
+function showTotal() {
+  const isCash = $('pay').value === 'เงินสด';
+  $('cashBox').style.display = isCash ? '' : 'none';
+  const got = Number($('received').value) || 0;
+  const t = total();
+  let extra = '';
+  if (isCash && got) extra = got >= t ? ` • ทอน ฿${got - t}` : ` • ขาด ฿${t - got}`;
+  $('total').textContent = `รวม ฿${t}${extra}`;
+}
+
+function drawCart() {
+  $('cart').innerHTML = cart.length ? cart.map((l, i) => {
+    const p = products.find(x => x.id === l.id);
+    const low = !p || p.qty < l.qty;
+    return `<div class="card">${esc(l.title)} ${low ? '<span class="badge low">สต็อกไม่พอ</span>' : ''}<div class="row">
+      <button data-i="${i}" data-d="-1">−</button><b>${l.qty}</b><button data-i="${i}" data-d="1">+</button><span></span>
+      ฿<input class="num" type="number" inputmode="numeric" min="0" data-price="${i}" value="${l.price || ''}" placeholder="ราคา"></div></div>`;
+  }).join('') : '<small>ยังไม่มีสินค้าในตะกร้า</small>';
+  drawMember();
+}
+
+function receiptText(b) {
+  const lines = b.lines.map(l => `- ${l.title} x${l.qty} = ฿${l.qty * l.price}`).join('\n');
+  return [
+    'MangaSuphan POS',
+    `วันที่: ${new Date(b.createdAt).toLocaleString('th-TH')}`,
+    b.member ? `สมาชิก: ${b.member.name} (${b.member.phone})` : '',
+    lines,
+    b.discount ? `ส่วนลด: -฿${b.discount}` : '',
+    b.redeemPoints ? `ใช้แต้ม: -${b.redeemPoints} แต้ม (-฿${b.redeemPoints})` : '',
+    `รวมสุทธิ: ฿${b.total} (${b.pay})`,
+    b.member ? `ได้แต้ม: +${b.earnedPoints || 0} • คงเหลือ: ${b.memberPointsAfter ?? '-'} แต้ม` : '',
+    b.note ? `หมายเหตุ: ${b.note}` : '',
+    b.voided ? 'สถานะ: ยกเลิกแล้ว' : ''
+  ].filter(Boolean).join('\n');
+}
+
 function drawBills() {
-  $('bills').innerHTML = bills.slice(0, 20).map(b => `<div class="row card"><span>${new Date(b.createdAt).toLocaleString('th-TH')}<br>
-    <small>฿${b.total} ${esc(b.pay)} • ${b.lines.map(l => esc(l.title.slice(0, 30)) + ' ×' + l.qty).join(', ')}</small></span>
-    ${b.voided ? '<small>ยกเลิกแล้ว</small>' : `<button data-void="${b.id}">ยกเลิก</button>`}</div>`).join('');
+  $('bills').innerHTML = bills.slice(0, 20).map(b => `<div class="row card"><span>${new Date(b.createdAt).toLocaleString('th-TH')}${b.voided ? ' <span class="badge low">ยกเลิกแล้ว</span>' : ''}<br>
+    <small>฿${b.total} ${esc(b.pay)}${b.member ? ' • ' + esc(b.member.name) + ' (+' + (b.earnedPoints || 0) + '/-' + (b.redeemPoints || 0) + ')' : ''}${b.note ? ' • ' + esc(b.note) : ''} • ${b.lines.map(l => esc(l.title.slice(0, 30)) + ' ×' + l.qty).join(', ')}</small></span>
+    <div class="row">
+      <button class="sub" data-share="${b.id}">แชร์/คัดลอก</button>
+      ${b.voided ? '' : `<button data-void="${b.id}">ยกเลิก</button>`}
+    </div></div>`).join('');
   status();
 }
+
+async function stopCamera() {
+  clearInterval(scanTimer); scanTimer = null;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('scanWrap').style.display = 'none';
+}
+
+async function startCamera() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+    return alert('เบราว์เซอร์นี้ไม่รองรับสแกนกล้องโดยตรง ให้พิมพ์หรือยิงบาร์โค้ดลงช่องค้นหาได้เลย');
+  }
+  try {
+    const detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'] });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    $('cam').srcObject = stream;
+    await $('cam').play();
+    $('scanWrap').style.display = '';
+    $('scanMsg').textContent = 'เล็งบาร์โค้ด/ISBN...';
+    scanTimer = setInterval(async () => {
+      if (!$('cam').videoWidth) return;
+      try {
+        const codes = await detector.detect($('cam'));
+        if (codes.length) {
+          const val = codes[0].rawValue || '';
+          $('q').value = val;
+          $('scanMsg').textContent = `พบ: ${val}`;
+          search();
+          await stopCamera();
+        }
+      } catch (_) {}
+    }, 350);
+  } catch (e) {
+    alert('เปิดกล้องไม่ได้: ' + e.message);
+    await stopCamera();
+  }
+}
+
+$('pAdd').onclick = () => {
+  const title = $('pTitle').value.trim();
+  const sku = $('pSku').value.trim();
+  const price = Math.max(0, Number($('pPrice').value) || 0);
+  const qty = Math.max(0, Number($('pQty').value) || 0);
+  if (!title) return alert('กรอกชื่อสินค้าก่อน');
+  products.unshift({ id: crypto.randomUUID(), title, vol: '', sku, isbn: sku, pub: '', price, qty });
+  save('posProducts', products);
+  $('pTitle').value = ''; $('pSku').value = ''; $('pPrice').value = ''; $('pQty').value = '';
+  $('q').value = title;
+  search(); status();
+};
+
+$('mFind').onclick = () => {
+  const key = normPhone($('mPhone').value);
+  const qName = $('mName').value.trim().toLowerCase();
+  const matches = members.filter(m => (key && m.phone.includes(key)) || (qName && m.name.toLowerCase().includes(qName)));
+  if (matches.length === 1) {
+    activeMemberPhone = matches[0].phone; save('posActiveMember', activeMemberPhone);
+    $('mPhone').value = matches[0].phone; $('mName').value = matches[0].name;
+    renderMemberList([]); drawMember(); return;
+  }
+  renderMemberList(matches);
+};
+
+$('mSave').onclick = () => {
+  const phone = normPhone($('mPhone').value);
+  const name = $('mName').value.trim();
+  if (phone.length < 8) return alert('กรอกเบอร์โทรให้ถูกต้อง');
+  const m = upsertMember(phone, name || phone, 0);
+  activeMemberPhone = m.phone; save('posActiveMember', activeMemberPhone);
+  $('mPhone').value = m.phone; $('mName').value = m.name;
+  renderMemberList([]); drawMember(); status();
+};
+
+$('mClear').onclick = () => {
+  activeMemberPhone = ''; save('posActiveMember', '');
+  $('mPhone').value = ''; $('mName').value = '';
+  renderMemberList([]); drawMember();
+};
+
 document.body.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.add) {
-    const p = products.find(x => x.id === t.dataset.add), line = cart.find(l => l.id === p.id);
+  if (t.dataset.pickMember) {
+    const m = members.find(x => x.phone === t.dataset.pickMember); if (!m) return;
+    activeMemberPhone = m.phone; save('posActiveMember', activeMemberPhone);
+    $('mPhone').value = m.phone; $('mName').value = m.name;
+    renderMemberList([]); drawMember();
+  } else if (t.dataset.pts) {
+    const m = getMember(); if (!m) return;
+    $('redeemPts').value = t.dataset.pts === 'max' ? Math.min(m.points, Math.max(0, sum() - discountVal())) : 0;
+    drawMember();
+  } else if (t.dataset.quick) {
+    const tot = total();
+    $('received').value = t.dataset.quick === 'exact' ? tot : Number(t.dataset.quick);
+    showTotal();
+  } else if (t.dataset.add) {
+    const p = products.find(x => x.id === t.dataset.add); if (!p) return;
+    const line = cart.find(l => l.id === p.id);
     if (line) line.qty++; else if (cart.length < 40) cart.push({ id: p.id, title: p.title, pub: p.pub, qty: 1, price: p.price });
     drawCart();
   } else if (t.dataset.d) {
-    const l = cart[t.dataset.i]; l.qty += Number(t.dataset.d); if (l.qty < 1) cart.splice(t.dataset.i, 1); drawCart();
+    const l = cart[t.dataset.i]; if (!l) return;
+    l.qty += Number(t.dataset.d); if (l.qty < 1) cart.splice(t.dataset.i, 1); drawCart();
+  } else if (t.dataset.share) {
+    const b = bills.find(x => x.id === t.dataset.share); if (!b) return;
+    const txt = receiptText(b);
+    if (navigator.share) { try { await navigator.share({ text: txt }); return; } catch (_) {} }
+    try { await navigator.clipboard.writeText(txt); alert('คัดลอกใบเสร็จย่อแล้ว'); }
+    catch (_) { prompt('คัดลอกใบเสร็จย่อ:', txt); }
   } else if (t.dataset.void) {
-    const b = bills.find(x => x.id === t.dataset.void);
-    if (busy) return alert('กำลังส่งข้อมูล รอสักครู่');
+    const b = bills.find(x => x.id === t.dataset.void); if (!b) return;
     if (!confirm(`ยกเลิกบิล ฿${b.total} ใช่ไหม`)) return;
-    busy = true;
-    try {
-      const waiting = queue.findIndex(x => x.id === b.id);
-      if (waiting >= 0) queue.splice(waiting, 1); else await api('/sales/void', { id: b.id });
-      b.voided = true; adjust(b.lines, 1); save('posQueue', queue); save('posBills', bills); save('posProducts', products);
-    } catch (err) { alert('ยกเลิกไม่ได้ (ต้องมีเน็ต): ' + err.message); }
-    busy = false; drawBills(); search();
+    const waiting = queue.findIndex(x => x.id === b.id);
+    if (waiting >= 0) queue.splice(waiting, 1);
+    b.voided = true;
+    adjust(b.lines, 1);
+    if (b.member?.phone) {
+      const delta = (Number(b.redeemPoints) || 0) - (Number(b.earnedPoints) || 0);
+      upsertMember(b.member.phone, b.member.name, delta);
+    }
+    save('posQueue', queue); save('posBills', bills); save('posProducts', products);
+    drawQueue(); drawBills(); drawShift(); drawMember(); search();
   }
 });
-$('cart').addEventListener('input', e => { if (e.target.dataset.price) { cart[e.target.dataset.price].price = Math.max(0, Number(e.target.value) || 0); showTotal(); } });
-['discount', 'received', 'pay'].forEach(id => $(id).addEventListener('input', showTotal));
-$('q').addEventListener('input', search);
+
+$('clearCart').onclick = () => {
+  if (!cart.length || !confirm('ล้างรายการในตะกร้าทั้งหมดใช่ไหม')) return;
+  cart = []; drawCart();
+};
+
+$('scanBtn').onclick = startCamera;
+$('stopScan').onclick = stopCamera;
+
+$('clearCache').onclick = async () => {
+  if (!confirm('ล้างแคชแอปและโหลดหน้าใหม่ใช่ไหม')) return;
+  await stopCamera();
+  if ('caches' in window) {
+    const keys = await caches.keys();
+    await Promise.all(keys.map(k => caches.delete(k)));
+  }
+  if ('serviceWorker' in navigator) {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map(r => r.unregister()));
+  }
+  const u = new URL(location.href);
+  u.searchParams.set('v', Date.now());
+  location.replace(u.toString());
+};
+
+$('cart').addEventListener('input', e => {
+  if (e.target.dataset.price !== undefined) {
+    const idx = Number(e.target.dataset.price);
+    if (cart[idx]) { cart[idx].price = Math.max(0, Number(e.target.value) || 0); drawMember(); }
+  }
+});
+$('redeemPts').addEventListener('input', () => drawMember(false));
+$('redeemPts').addEventListener('blur', () => drawMember(true));
+['discount', 'received', 'pay'].forEach(id => $(id).addEventListener('input', () => drawMember()));
+$('q').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 120); });
+
 $('checkout').onclick = () => {
   if (!cart.length) return;
   if (cart.some(l => !l.price)) return alert('ยังไม่ได้ใส่ราคา');
+  const m = getMember();
+  const redeem = redeemVal();
+  const disc = discountVal();
+  const tot = total();
+  const earned = m ? Math.floor(Math.max(0, sum() - disc - redeem) / 100) : 0;
   const low = cart.filter(l => (products.find(p => p.id === l.id) || {}).qty < l.qty);
   const got = Number($('received').value) || 0;
-  if ($('pay').value === 'เงินสด' && got && got < total()) return alert('รับเงินไม่พอ');
-  if (!confirm(`รับชำระ ฿${total()} (${$('pay').value})${low.length ? `\nสต๊อกในระบบไม่พอ ${low.length} รายการ ควรตรวจนับ` : ''}`)) return;
-  const bill = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), lines: cart, discount: Number($('discount').value) || 0, total: total(), pay: $('pay').value };
-  try { queue.push(bill); save('posQueue', queue); }
-  catch (e) { queue.pop(); return alert('บันทึกบิลลงเครื่องไม่ได้ พื้นที่อาจเต็ม'); }
+  if ($('pay').value === 'เงินสด' && got && got < tot) return alert('รับเงินไม่พอ');
+  if (!confirm(`รับชำระ ฿${tot} (${$('pay').value})${m ? `\nสมาชิก: ${m.name} ใช้ ${redeem} แต้ม • ได้ +${earned} แต้ม` : ''}${low.length ? `\nสต๊อกในระบบไม่พอ ${low.length} รายการ ควรตรวจนับ` : ''}`)) return;
+
+  const afterPts = m ? Math.max(0, m.points - redeem + earned) : null;
+  const bill = {
+    id: crypto.randomUUID(), createdAt: new Date().toISOString(), lines: cart,
+    member: m ? { phone: m.phone, name: m.name } : null,
+    redeemPoints: redeem, earnedPoints: earned, memberPointsAfter: afterPts,
+    note: $('note').value.trim(), discount: disc, total: tot, pay: $('pay').value
+  };
+  queue.push(bill); save('posQueue', queue);
+  if (m) upsertMember(m.phone, m.name, earned - redeem);
   bills.unshift(bill); bills = bills.slice(0, 100); adjust(cart, -1);
-  try { save('posBills', bills); save('posProducts', products); } catch (e) {}
-  cart = []; ['discount', 'received', 'q'].forEach(id => $(id).value = '');
-  drawCart(); drawBills(); search(); sync(false);
+  save('posBills', bills); save('posProducts', products);
+  cart = []; ['discount', 'received', 'q', 'note', 'redeemPts'].forEach(id => $(id).value = '');
+  drawCart(); drawQueue(); drawBills(); drawShift(); drawMember(); search();
 };
+
+$('localSync').onclick = () => {
+  products = load('posProducts', []);
+  queue = load('posQueue', []);
+  bills = load('posBills', []);
+  members = load('posMembers', []);
+  activeMemberPhone = load('posActiveMember', '');
+  const m = getMember();
+  $('mPhone').value = m ? m.phone : '';
+  $('mName').value = m ? m.name : '';
+  drawCart(); drawQueue(); drawBills(); drawShift(); drawMember(); search();
+};
+
 $('token').value = localStorage.getItem('stockApiToken') || '';
-$('token').onchange = () => { localStorage.setItem('stockApiToken', $('token').value.trim()); sync(true); };
-$('sync').onclick = () => sync(true);
-addEventListener('online', () => sync(false)); addEventListener('offline', status);
-setInterval(() => queue.length && sync(false), 60000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('pos-sw.js', { scope: './pos.html' }).catch(() => {});
-drawCart(); drawBills(); sync(true);
+$('token').addEventListener('change', () => localStorage.setItem('stockApiToken', $('token').value.trim()));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('pos-sw.js', { scope: './' }).catch(() => {});
+
+const initM = getMember();
+if (initM) { $('mPhone').value = initM.phone; $('mName').value = initM.name; }
+$('ver').textContent = APP_VER;
+drawCart(); drawQueue(); drawBills(); drawShift(); drawMember();
 </script></body></html>
