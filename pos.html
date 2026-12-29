@@ -24,7 +24,7 @@ video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:
 </style></head><body>
 <div class="row">
   <h2 style="margin:4px 0">MangaSuphan POS</h2>
-  <span class="badge" id="ver">v1.5.0-cloud</span>
+  <span class="badge" id="ver">v1.6.0-sales</span>
 </div>
 <div id="status"></div>
 <div class="row" style="margin-top:6px">
@@ -57,7 +57,8 @@ video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:
   <button class="sub" id="pAdd" type="button">เพิ่มเข้าสต็อกในเครื่อง</button>
 </details>
 
-<details class="card" id="queueBox"><summary>บิลรอเชื่อม API (<span id="qCount">0</span>)</summary>
+<details class="card" id="queueBox"><summary>บิลรอส่งขึ้นคลาวด์ (<span id="qCount">0</span>)</summary>
+  <button class="sub" id="sendQueueBtn" type="button">ส่งบิลค้างตอนนี้</button>
   <div id="queueList"></div>
 </details>
 
@@ -122,7 +123,7 @@ video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:
 <div class="card"><b>บิลล่าสุดจากเครื่องนี้</b><div id="bills"></div></div>
 
 <script>
-const APP_VER = 'v1.5.0-cloud';
+const APP_VER = 'v1.6.0-sales';
 const API_BASE = 'https://mangasuphan-pos.poroane.workers.dev';
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
@@ -152,7 +153,7 @@ let cloudState = localStorage.getItem('posLastSyncDate') === localDateKey()
 const getMember = () => members.find(m => m.phone === activeMemberPhone) || null;
 const adjust = (lines, sign) => lines.forEach(l => {
   const p = products.find(x => x.id === l.id);
-  if (p) { p.qty += sign * l.qty; if (!p.price) p.price = l.price; }
+  if (p) { p.qty = Math.max(0, p.qty + sign * l.qty); if (!p.price) p.price = l.price; }
 });
 
 function status() {
@@ -284,14 +285,107 @@ function drawShift() {
 function drawQueue() {
   $('qCount').textContent = queue.length;
   $('queueList').innerHTML = queue.length
-    ? queue.map(b => `<div class="row card"><span><b>฿${b.total}</b> (${esc(b.pay)})<br><small>${new Date(b.createdAt).toLocaleTimeString('th-TH')} • ${b.lines.length} รายการ${b.note ? ' • ' + esc(b.note) : ''}</small></span><span class="badge">รอเชื่อม</span></div>`).join('')
+    ? queue.map(b => `<div class="row card"><span><b>฿${b.total}</b> (${esc(b.pay)})<br><small>${new Date(b.createdAt).toLocaleTimeString('th-TH')} • ${b.lines.length} รายการ${b.note ? ' • ' + esc(b.note) : ''}</small></span><span class="badge">รอส่ง</span></div>`).join('')
     : '<small>ไม่มีบิลค้าง</small>';
 }
 
 function stockBadge(qty) {
-  if (qty <= 0) return '<span class="badge low">หมด</span>';
+  if (qty < 0) return `<span class="badge low">ติดลบ ${qty}</span>`;
+  if (qty === 0) return '<span class="badge">ยังไม่ใส่จำนวน</span>';
   if (qty <= 2) return `<span class="badge low">เหลือ ${qty}</span>`;
   return `<span class="badge">เหลือ ${qty}</span>`;
+}
+
+function displayTitle(p) {
+  const vol = String(p.vol ?? '').trim();
+  if (!vol || p.title.includes(vol)) return p.title;
+  return `${p.title} เล่ม ${vol}`;
+}
+
+const getToken = () => (($('token')?.value) || localStorage.getItem('stockApiToken') || '').trim();
+
+async function apiFetch(path, options = {}) {
+  const token = getToken();
+  if (!token) throw new Error('ยังไม่ได้ใส่ API_TOKEN');
+  const res = await fetch(API_BASE + path, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + token,
+      'X-API-Token': token,
+      ...(options.headers || {})
+    },
+    cache: 'no-store'
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || ('เซิร์ฟเวอร์ตอบ ' + res.status));
+  return data;
+}
+
+function mergeMembers(list) {
+  (list || []).forEach(cm => {
+    let m = members.find(x => x.phone === cm.phone);
+    if (!m) { m = { phone: cm.phone, name: cm.name || cm.phone, points: 0 }; members.push(m); }
+    if (cm.name) m.name = cm.name;
+    m.points = Math.max(0, Number(cm.points) || 0);
+  });
+  save('posMembers', members);
+}
+
+async function sendBill(bill) {
+  if (!getToken()) return false;
+  const data = await apiFetch('/sales', { method: 'POST', body: JSON.stringify(bill) });
+  queue = queue.filter(x => x.id !== bill.id);
+  save('posQueue', queue);
+  const b = bills.find(x => x.id === bill.id);
+  if (b) {
+    b.synced = true;
+    if (data.member_points_after !== null && data.member_points_after !== undefined) {
+      b.memberPointsAfter = data.member_points_after;
+    }
+    save('posBills', bills);
+  }
+  (data.items || []).forEach(item => {
+    const p = products.find(x => x.id === item.id);
+    if (p) {
+      if (item.qty !== undefined) p.qty = Number(item.qty) || 0;
+      if (item.price) p.price = Number(item.price) || p.price;
+    }
+  });
+  save('posProducts', products);
+  if (data.member_phone && data.member_points_after !== null && data.member_points_after !== undefined) {
+    const m = members.find(x => x.phone === data.member_phone);
+    if (m) { m.points = Math.max(0, Number(data.member_points_after) || 0); save('posMembers', members); }
+  }
+  cloudState = 'ส่งบิลขึ้นคลาวด์แล้ว';
+  drawQueue(); drawBills(); drawMember(); search(); status();
+  return true;
+}
+
+async function sendQueue(showAlert = false) {
+  if (!queue.length) {
+    if (showAlert) alert('ไม่มีบิลค้างส่ง');
+    return true;
+  }
+  if (!getToken()) {
+    cloudState = 'ยังไม่ได้ใส่ API_TOKEN';
+    status();
+    if (showAlert) alert('ใส่ API_TOKEN ในตั้งค่าการเชื่อมฐานข้อมูลก่อน');
+    return false;
+  }
+  let sent = 0;
+  for (const bill of [...queue]) {
+    try {
+      await sendBill(bill);
+      sent++;
+    } catch (e) {
+      cloudState = 'ส่งบิลไม่สำเร็จ: ' + (e.message || e);
+      break;
+    }
+  }
+  drawQueue(); status();
+  if (showAlert) alert(sent ? `ส่งบิลแล้ว ${sent} ใบ • ค้าง ${queue.length} ใบ` : cloudState);
+  return queue.length === 0;
 }
 
 function search() {
@@ -299,7 +393,7 @@ function search() {
   const list = words.length
     ? products.filter(p => words.every(w => `${p.title} ${p.vol} ${p.sku} ${p.isbn}`.toLowerCase().includes(w))).slice(0, 20)
     : [];
-  $('found').innerHTML = list.map(p => `<div class="row card"><span>${esc(p.title)}${p.vol ? ' เล่ม ' + esc(p.vol) : ''}<br><small>${esc(p.sku)}${p.pub ? ' • ' + esc(p.pub) : ''} • ${p.price ? '฿' + p.price : 'ยังไม่มีราคา'} • ${stockBadge(p.qty)}</small></span><button data-add="${esc(p.id)}">+</button></div>`).join('');
+  $('found').innerHTML = list.map(p => `<div class="row card"><span>${esc(displayTitle(p))}<br><small>${esc(p.sku)}${p.pub && !p.title.includes(p.pub) ? ' • ' + esc(p.pub) : ''} • ${p.price ? '฿' + p.price : 'ยังไม่มีราคา'} • ${stockBadge(p.qty)}</small></span><button data-add="${esc(p.id)}">+</button></div>`).join('');
 }
 
 const sum = () => cart.reduce((a, l) => a + l.qty * l.price, 0);
@@ -351,7 +445,7 @@ function receiptText(b) {
 
 function drawBills() {
   $('bills').innerHTML = bills.slice(0, 20).map(b => `<div class="row card"><span>${new Date(b.createdAt).toLocaleString('th-TH')}${b.voided ? ' <span class="badge low">ยกเลิกแล้ว</span>' : ''}<br>
-    <small>฿${b.total} ${esc(b.pay)}${b.member ? ' • ' + esc(b.member.name) + ' (+' + (b.earnedPoints || 0) + '/-' + (b.redeemPoints || 0) + ')' : ''}${b.note ? ' • ' + esc(b.note) : ''} • ${b.lines.map(l => esc(l.title.slice(0, 30)) + ' ×' + l.qty).join(', ')}</small></span>
+    <small>฿${b.total} ${esc(b.pay)}${b.voided ? '' : b.synced ? ' • ส่งแล้ว' : ' • รอส่ง'}${b.member ? ' • ' + esc(b.member.name) + ' (+' + (b.earnedPoints || 0) + '/-' + (b.redeemPoints || 0) + ')' : ''}${b.note ? ' • ' + esc(b.note) : ''} • ${b.lines.map(l => esc(l.title.slice(0, 30)) + ' ×' + l.qty).join(', ')}</small></span>
     <div class="row">
       <button class="sub" data-share="${b.id}">แชร์/คัดลอก</button>
       ${b.voided ? '' : `<button data-void="${b.id}">ยกเลิก</button>`}
@@ -408,9 +502,16 @@ $('pAdd').onclick = () => {
   search(); status();
 };
 
-$('mFind').onclick = () => {
+$('mFind').onclick = async () => {
   const key = normPhone($('mPhone').value);
   const qName = $('mName').value.trim().toLowerCase();
+  const cloudQ = key || qName;
+  if (cloudQ && getToken()) {
+    try {
+      const data = await apiFetch('/members?q=' + encodeURIComponent(cloudQ));
+      mergeMembers(data.members || []);
+    } catch (_) {}
+  }
   const matches = members.filter(m => (key && m.phone.includes(key)) || (qName && m.name.toLowerCase().includes(qName)));
   if (matches.length === 1) {
     activeMemberPhone = matches[0].phone; save('posActiveMember', activeMemberPhone);
@@ -420,7 +521,7 @@ $('mFind').onclick = () => {
   renderMemberList(matches);
 };
 
-$('mSave').onclick = () => {
+$('mSave').onclick = async () => {
   const phone = normPhone($('mPhone').value);
   const name = $('mName').value.trim();
   if (phone.length < 8) return alert('กรอกเบอร์โทรให้ถูกต้อง');
@@ -428,6 +529,18 @@ $('mSave').onclick = () => {
   activeMemberPhone = m.phone; save('posActiveMember', activeMemberPhone);
   $('mPhone').value = m.phone; $('mName').value = m.name;
   renderMemberList([]); drawMember(); status();
+  if (getToken()) {
+    try {
+      const data = await apiFetch('/members', {
+        method: 'POST',
+        body: JSON.stringify({ phone: m.phone, name: m.name })
+      });
+      if (data.member) mergeMembers([data.member]);
+      drawMember(); status();
+    } catch (e) {
+      alert('บันทึกสมาชิกในเครื่องแล้ว แต่ส่งขึ้นคลาวด์ไม่สำเร็จ: ' + (e.message || e));
+    }
+  }
 };
 
 $('mClear').onclick = () => {
@@ -454,7 +567,7 @@ document.body.addEventListener('click', async e => {
   } else if (t.dataset.add) {
     const p = products.find(x => x.id === t.dataset.add); if (!p) return;
     const line = cart.find(l => l.id === p.id);
-    if (line) line.qty++; else if (cart.length < 40) cart.push({ id: p.id, title: p.title + (p.vol ? ` เล่ม ${p.vol}` : ''), pub: p.pub, qty: 1, price: p.price });
+    if (line) line.qty++; else if (cart.length < 40) cart.push({ id: p.id, title: displayTitle(p), sku: p.sku, pub: p.pub, qty: 1, price: p.price });
     drawCart();
   } else if (t.dataset.d) {
     const l = cart[t.dataset.i]; if (!l) return;
@@ -468,11 +581,31 @@ document.body.addEventListener('click', async e => {
   } else if (t.dataset.void) {
     const b = bills.find(x => x.id === t.dataset.void); if (!b) return;
     if (!confirm(`ยกเลิกบิล ฿${b.total} ใช่ไหม`)) return;
+    const wasSynced = !!b.synced;
+    let serverPoints = null;
+    if (wasSynced) {
+      try {
+        const data = await apiFetch('/sales/' + encodeURIComponent(b.id) + '/void', {
+          method: 'POST', body: '{}'
+        });
+        (data.items || []).forEach(item => {
+          const p = products.find(x => x.id === item.id);
+          if (p && item.qty !== undefined) p.qty = Number(item.qty) || 0;
+        });
+        serverPoints = data.member_points_after;
+      } catch (e) {
+        alert('ยกเลิกบนคลาวด์ไม่สำเร็จ: ' + (e.message || e));
+        return;
+      }
+    }
     const waiting = queue.findIndex(x => x.id === b.id);
     if (waiting >= 0) queue.splice(waiting, 1);
     b.voided = true;
     adjust(b.lines, 1);
-    if (b.member?.phone) {
+    if (b.member?.phone && serverPoints !== null && serverPoints !== undefined) {
+      const m = members.find(x => x.phone === b.member.phone);
+      if (m) { m.points = Math.max(0, Number(serverPoints) || 0); save('posMembers', members); }
+    } else if (b.member?.phone && !wasSynced) {
       const delta = (Number(b.redeemPoints) || 0) - (Number(b.earnedPoints) || 0);
       upsertMember(b.member.phone, b.member.name, delta);
     }
@@ -516,7 +649,7 @@ $('redeemPts').addEventListener('blur', () => drawMember(true));
 ['discount', 'received', 'pay'].forEach(id => $(id).addEventListener('input', () => drawMember()));
 $('q').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(search, 120); });
 
-$('checkout').onclick = () => {
+$('checkout').onclick = async () => {
   if (!cart.length) return;
   if (cart.some(l => !l.price)) return alert('ยังไม่ได้ใส่ราคา');
   const m = getMember();
@@ -542,6 +675,14 @@ $('checkout').onclick = () => {
   save('posBills', bills); save('posProducts', products);
   cart = []; ['discount', 'received', 'q', 'note', 'redeemPts'].forEach(id => $(id).value = '');
   drawCart(); drawQueue(); drawBills(); drawShift(); drawMember(); search();
+  try {
+    const sent = await sendBill(bill);
+    alert(sent ? 'จบการขายและส่งบิลขึ้นคลาวด์แล้ว' : 'จบการขายแล้ว บิลเก็บรอส่งในเครื่อง');
+  } catch (e) {
+    cloudState = 'บิลเก็บรอส่ง: ' + (e.message || e);
+    status(); drawQueue();
+    alert('จบการขายแล้ว แต่ส่งขึ้นคลาวด์ไม่สำเร็จ บิลเก็บรอส่งในเครื่อง\n' + (e.message || e));
+  }
 };
 
 $('localSync').onclick = () => {
@@ -558,17 +699,27 @@ $('localSync').onclick = () => {
 };
 
 $('syncNow').onclick = () => syncProducts(true);
+$('sendQueueBtn').onclick = () => sendQueue(true);
 $('closeShop').onclick = async () => {
+  await sendQueue(false);
   const ok = await syncProducts(false);
-  alert(ok
-    ? `ปิดร้านเรียบร้อย\nอัปเดตสินค้าแล้ว ${products.length} รายการ\nบิลรอส่งขึ้นคลาวด์ ${queue.length} ใบ`
-    : `ปิดร้าน: อัปเดตสินค้าไม่สำเร็จ\n${cloudState}`);
+  const today = localDateKey();
+  const valid = bills.filter(b => !b.voided && localDateKey(b.createdAt) === today);
+  const cash = valid.filter(b => b.pay === 'เงินสด').reduce((a, b) => a + (Number(b.total) || 0), 0);
+  const transfer = valid.filter(b => b.pay === 'โอน').reduce((a, b) => a + (Number(b.total) || 0), 0);
+  alert(
+    (ok ? 'ปิดร้านเรียบร้อย' : 'ปิดร้าน: อัปเดตสินค้าไม่สำเร็จ') +
+    `\nวันนี้เงินสด ฿${cash} • โอน ฿${transfer} • รวม ฿${cash + transfer}` +
+    `\nบิลสำเร็จ ${valid.length} ใบ • ค้างส่ง ${queue.length} ใบ` +
+    `\nสินค้าในเครื่อง ${products.length} รายการ`
+  );
 };
 
 $('token').value = localStorage.getItem('stockApiToken') || '';
-$('token').addEventListener('change', () => {
+$('token').addEventListener('change', async () => {
   localStorage.setItem('stockApiToken', $('token').value.trim());
-  syncProducts(true);
+  await syncProducts(true);
+  await sendQueue(false);
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('pos-sw.js', { scope: './' }).catch(() => {});
 
@@ -581,7 +732,9 @@ if (!$('token').value) {
   $('connBox').open = true;
   cloudState = 'ยังไม่ได้ใส่ API_TOKEN';
   status();
-} else if (localStorage.getItem('posLastSyncDate') !== localDateKey()) {
-  syncProducts(false);
+} else {
+  sendQueue(false).then(() => {
+    if (localStorage.getItem('posLastSyncDate') !== localDateKey()) syncProducts(false);
+  });
 }
 </script></body></html>
