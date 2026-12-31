@@ -21,47 +21,16 @@ input,select{width:100%;margin:4px 0}button{background:#334155;font-weight:700;c
 small{color:#cbd5e1}#status{color:#f59e0b;font-weight:700}
 video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:8px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#nav{position:fixed;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));background:#0f172a;border-top:1px solid #334155}
+#nav button{flex:1;min-height:48px}#nav button[aria-pressed="true"]{background:#22c55e;color:#06110a}
+body{padding-bottom:90px}
 </style></head><body>
 <div class="row">
   <h2 style="margin:4px 0">MangaSuphan POS</h2>
-  <span class="badge" id="ver">v1.6.0-sales</span>
+  <span class="badge" id="ver">v1.7.0-sales</span>
 </div>
 <div id="status"></div>
-<div class="row" style="margin-top:6px">
-  <button class="sub" id="syncNow" type="button">อัปเดตสินค้าจากคลาวด์</button>
-  <button class="sub" id="closeShop" type="button">ปิดร้าน (อัปเดตสินค้า)</button>
-</div>
-<div class="row" style="margin-top:6px">
-  <button class="sub" id="localSync" type="button">รีเฟรชข้อมูลในเครื่อง</button>
-  <button class="warn" id="clearCache" type="button">ล้างแคช + รีโหลด</button>
-</div>
-
-<div class="card">
-  <b>สรุปยอดกะวันนี้ (เครื่องนี้)</b>
-  <div class="grid2" id="shiftSummary" style="margin-top:6px"></div>
-</div>
-
-<details class="card" id="connBox"><summary>ตั้งค่าการเชื่อมฐานข้อมูล</summary>
-  <input id="token" type="password" placeholder="API_TOKEN" autocomplete="off">
-  <small>ดึงสินค้าจาก mangasuphan-pos.poroane.workers.dev • ดึงอัตโนมัติวันละครั้ง • ค้นหาในเครื่อง</small><br>
-  <small id="syncInfo"></small>
-</details>
-
-<details class="card"><summary>เพิ่มสินค้าในเครื่อง (ชั่วคราวสำหรับเทสต์)</summary>
-  <input id="pTitle" placeholder="ชื่อเรื่อง / เล่ม">
-  <div class="row">
-    <input id="pSku" placeholder="SKU / ISBN" style="flex:1;min-width:140px">
-    <input id="pPrice" type="number" inputmode="numeric" min="0" placeholder="ราคา" style="width:110px">
-    <input id="pQty" type="number" inputmode="numeric" min="0" placeholder="จำนวน" style="width:110px">
-  </div>
-  <button class="sub" id="pAdd" type="button">เพิ่มเข้าสต็อกในเครื่อง</button>
-</details>
-
-<details class="card" id="queueBox"><summary>บิลรอส่งขึ้นคลาวด์ (<span id="qCount">0</span>)</summary>
-  <button class="sub" id="sendQueueBtn" type="button">ส่งบิลค้างตอนนี้</button>
-  <div id="queueList"></div>
-</details>
-
+<section data-tab="0">
 <div class="card">
   <div class="row"><b>สมาชิก</b><span id="memberBadge"></span></div>
   <div class="row" style="margin-top:4px">
@@ -120,10 +89,45 @@ video{width:100%;max-height:240px;border-radius:12px;background:#000;margin-top:
   <button class="go" id="checkout">จบการขาย</button>
 </div>
 
+</section>
+<section data-tab="1" hidden>
+<div class="card">
+  <b>สรุปยอดกะวันนี้ (เครื่องนี้)</b>
+  <div class="grid2" id="shiftSummary" style="margin-top:6px"></div>
+</div>
+
+<details class="card" id="queueBox"><summary>บิลรอส่งขึ้นคลาวด์ (<span id="qCount">0</span>)</summary>
+  <button class="sub" id="sendQueueBtn" type="button">ส่งบิลค้างตอนนี้</button>
+  <div id="queueList"></div>
+</details>
+
 <div class="card"><b>บิลล่าสุดจากเครื่องนี้</b><div id="bills"></div></div>
 
+<div class="row"><button class="sub" id="closeShop" type="button">ปิดร้าน (อัปเดตสินค้า)</button></div>
+</section>
+<section data-tab="2" hidden>
+<details class="card" id="connBox"><summary>ตั้งค่าการเชื่อมฐานข้อมูล</summary>
+  <input id="token" type="password" placeholder="API_TOKEN" autocomplete="off">
+  <small>ดึงสินค้าจาก mangasuphan-pos.poroane.workers.dev • ดึงอัตโนมัติวันละครั้ง • ค้นหาในเครื่อง</small><br>
+  <small id="syncInfo"></small>
+</details>
+
+<div class="card">
+<div class="row" style="margin-top:6px">
+  <button class="sub" id="syncNow" type="button">อัปเดตสินค้าจากคลาวด์</button>
+  
+</div>
+<div class="row" style="margin-top:6px">
+  <button class="sub" id="localSync" type="button">รีเฟรชข้อมูลในเครื่อง</button>
+  <button class="warn" id="clearCache" type="button">ล้างแคช + รีโหลด</button>
+</div>
+
+</div>
+</section>
+<nav id="nav"><button type="button" aria-pressed="true">ขาย</button><button type="button" aria-pressed="false">บิล</button><button type="button" aria-pressed="false">ตั้งค่า</button></nav>
+
 <script>
-const APP_VER = 'v1.6.0-sales';
+const APP_VER = 'v1.7.0-sales';
 const API_BASE = 'https://mangasuphan-pos.poroane.workers.dev';
 const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
@@ -153,11 +157,19 @@ let cloudState = localStorage.getItem('posLastSyncDate') === localDateKey()
 const getMember = () => members.find(m => m.phone === activeMemberPhone) || null;
 const adjust = (lines, sign) => lines.forEach(l => {
   const p = products.find(x => x.id === l.id);
-  if (p) { p.qty = Math.max(0, p.qty + sign * l.qty); if (!p.price) p.price = l.price; }
+  if (p) { p.qty += sign * l.qty; if (!p.price) p.price = l.price; }
 });
 
+// ยอดจากบิลที่ยังไม่ได้ส่งขึ้นคลาวด์
+const waitingBills = () => queue.filter(b => !b.voided);
+const pendingQty = id => waitingBills().reduce((a, b) => a + b.lines.filter(l => l.id === id).reduce((n, l) => n + l.qty, 0), 0);
+const pendingPts = phone => waitingBills().filter(b => b.member?.phone === phone)
+  .reduce((a, b) => a + (Number(b.earnedPoints) || 0) - (Number(b.redeemPoints) || 0), 0);
+const cloudPts = (phone, pts) => Math.max(0, (Number(pts) || 0) + pendingPts(phone));
+const sending = new Set();
+
 function status() {
-  $('status').textContent = `${cloudState} • บิลรอส่ง ${queue.length} ใบ • สินค้า ${products.length} • สมาชิก ${members.length}`;
+  $('status').textContent = `${navigator.onLine ? 'ออนไลน์' : 'ออฟไลน์'} • ${cloudState} • บิลรอส่ง ${queue.length} ใบ • สินค้า ${products.length} • สมาชิก ${members.length}`;
 }
 
 function updateSyncInfo() {
@@ -207,10 +219,7 @@ async function syncProducts(showAlert = false) {
           cover: item.cover || d.cover || ''
         };
       });
-    queue.forEach(b => (b.lines || []).forEach(l => {
-      const p = products.find(x => x.id === l.id);
-      if (p) p.qty -= l.qty;
-    }));
+    products.forEach(p => { p.qty -= pendingQty(p.id); });
     save('posProducts', products);
     localStorage.setItem('posLastSyncDate', localDateKey());
     localStorage.setItem('posLastSyncAt', new Date().toISOString());
@@ -285,7 +294,7 @@ function drawShift() {
 function drawQueue() {
   $('qCount').textContent = queue.length;
   $('queueList').innerHTML = queue.length
-    ? queue.map(b => `<div class="row card"><span><b>฿${b.total}</b> (${esc(b.pay)})<br><small>${new Date(b.createdAt).toLocaleTimeString('th-TH')} • ${b.lines.length} รายการ${b.note ? ' • ' + esc(b.note) : ''}</small></span><span class="badge">รอส่ง</span></div>`).join('')
+    ? queue.map(b => `<div class="row card"><span><b>฿${b.total}</b> (${esc(b.pay)})<br><small>${new Date(b.createdAt).toLocaleTimeString('th-TH')} • ${b.lines.length} รายการ${b.note ? ' • ' + esc(b.note) : ''}</small></span><span class="badge">${b.voided ? 'รอยกเลิก' : 'รอส่ง'}</span></div>`).join('')
     : '<small>ไม่มีบิลค้าง</small>';
 }
 
@@ -327,14 +336,36 @@ function mergeMembers(list) {
     let m = members.find(x => x.phone === cm.phone);
     if (!m) { m = { phone: cm.phone, name: cm.name || cm.phone, points: 0 }; members.push(m); }
     if (cm.name) m.name = cm.name;
-    m.points = Math.max(0, Number(cm.points) || 0);
+    m.points = cloudPts(cm.phone, cm.points);
   });
   save('posMembers', members);
 }
 
 async function sendBill(bill) {
-  if (!getToken()) return false;
-  const data = await apiFetch('/sales', { method: 'POST', body: JSON.stringify(bill) });
+  if (!getToken() || sending.has(bill.id)) return false;
+  sending.add(bill.id);
+  try {
+    return await postBill(bill);
+  } finally {
+    sending.delete(bill.id);
+  }
+}
+
+async function postBill(bill) {
+  const isVoided = () => !!queue.find(x => x.id === bill.id)?.voided;
+  let data;
+  try {
+    data = await apiFetch('/sales', { method: 'POST', body: JSON.stringify(bill) });
+  } catch (e) {
+    // เซิร์ฟเวอร์ปฏิเสธบิลที่ยกเลิกแล้ว = ไม่เคยรับไว้ จึงเอาออกจากคิวได้
+    const rejected = ['insufficient_points', 'product_not_found', 'price_required', 'invalid_line', 'invalid_sale', 'member_required_for_points'];
+    if (!isVoided() || !rejected.includes(e.message)) throw e;
+    data = {};
+  }
+  // ยกเลิกระหว่างรอส่ง: เซิร์ฟเวอร์รับบิลแล้ว ต้องสั่งยกเลิกตาม
+  if (isVoided() && data.sale_id) {
+    data = await apiFetch('/sales/' + encodeURIComponent(bill.id) + '/void', { method: 'POST', body: '{}' });
+  }
   queue = queue.filter(x => x.id !== bill.id);
   save('posQueue', queue);
   const b = bills.find(x => x.id === bill.id);
@@ -348,14 +379,14 @@ async function sendBill(bill) {
   (data.items || []).forEach(item => {
     const p = products.find(x => x.id === item.id);
     if (p) {
-      if (item.qty !== undefined) p.qty = Number(item.qty) || 0;
+      if (item.qty !== undefined) p.qty = (Number(item.qty) || 0) - pendingQty(item.id);
       if (item.price) p.price = Number(item.price) || p.price;
     }
   });
   save('posProducts', products);
   if (data.member_phone && data.member_points_after !== null && data.member_points_after !== undefined) {
     const m = members.find(x => x.phone === data.member_phone);
-    if (m) { m.points = Math.max(0, Number(data.member_points_after) || 0); save('posMembers', members); }
+    if (m) { m.points = cloudPts(m.phone, data.member_points_after); save('posMembers', members); }
   }
   cloudState = 'ส่งบิลขึ้นคลาวด์แล้ว';
   drawQueue(); drawBills(); drawMember(); search(); status();
@@ -374,17 +405,18 @@ async function sendQueue(showAlert = false) {
     return false;
   }
   let sent = 0;
+  let lastError = '';
   for (const bill of [...queue]) {
     try {
-      await sendBill(bill);
-      sent++;
+      if (await sendBill(bill)) sent++;
     } catch (e) {
-      cloudState = 'ส่งบิลไม่สำเร็จ: ' + (e.message || e);
-      break;
+      lastError = 'ส่งบิลไม่สำเร็จ: ' + (e.message || e);
+      cloudState = lastError;
     }
   }
+  if (lastError) cloudState = lastError;
   drawQueue(); status();
-  if (showAlert) alert(sent ? `ส่งบิลแล้ว ${sent} ใบ • ค้าง ${queue.length} ใบ` : cloudState);
+  if (showAlert) alert(`ส่งบิลแล้ว ${sent} ใบ • ค้าง ${queue.length} ใบ${lastError ? '\n' + lastError : ''}`);
   return queue.length === 0;
 }
 
@@ -489,19 +521,6 @@ async function startCamera() {
   }
 }
 
-$('pAdd').onclick = () => {
-  const title = $('pTitle').value.trim();
-  const sku = $('pSku').value.trim();
-  const price = Math.max(0, Number($('pPrice').value) || 0);
-  const qty = Math.max(0, Number($('pQty').value) || 0);
-  if (!title) return alert('กรอกชื่อสินค้าก่อน');
-  products.unshift({ id: crypto.randomUUID(), title, vol: '', sku, isbn: sku, pub: '', price, qty });
-  save('posProducts', products);
-  $('pTitle').value = ''; $('pSku').value = ''; $('pPrice').value = ''; $('pQty').value = '';
-  $('q').value = title;
-  search(); status();
-};
-
 $('mFind').onclick = async () => {
   const key = normPhone($('mPhone').value);
   const qName = $('mName').value.trim().toLowerCase();
@@ -579,38 +598,33 @@ document.body.addEventListener('click', async e => {
     try { await navigator.clipboard.writeText(txt); alert('คัดลอกใบเสร็จย่อแล้ว'); }
     catch (_) { prompt('คัดลอกใบเสร็จย่อ:', txt); }
   } else if (t.dataset.void) {
-    const b = bills.find(x => x.id === t.dataset.void); if (!b) return;
+    const b = bills.find(x => x.id === t.dataset.void); if (!b || b.voided) return;
     if (!confirm(`ยกเลิกบิล ฿${b.total} ใช่ไหม`)) return;
-    const wasSynced = !!b.synced;
-    let serverPoints = null;
-    if (wasSynced) {
+    if (b.synced) {
       try {
-        const data = await apiFetch('/sales/' + encodeURIComponent(b.id) + '/void', {
-          method: 'POST', body: '{}'
-        });
+        const data = await apiFetch('/sales/' + encodeURIComponent(b.id) + '/void', { method: 'POST', body: '{}' });
+        b.voided = true;
         (data.items || []).forEach(item => {
           const p = products.find(x => x.id === item.id);
-          if (p && item.qty !== undefined) p.qty = Number(item.qty) || 0;
+          if (p && item.qty !== undefined) p.qty = (Number(item.qty) || 0) - pendingQty(item.id);
         });
-        serverPoints = data.member_points_after;
+        const m = members.find(x => x.phone === b.member?.phone);
+        if (m && data.member_points_after != null) m.points = cloudPts(m.phone, data.member_points_after);
+        save('posMembers', members);
       } catch (e) {
         alert('ยกเลิกบนคลาวด์ไม่สำเร็จ: ' + (e.message || e));
         return;
       }
-    }
-    const waiting = queue.findIndex(x => x.id === b.id);
-    if (waiting >= 0) queue.splice(waiting, 1);
-    b.voided = true;
-    adjust(b.lines, 1);
-    if (b.member?.phone && serverPoints !== null && serverPoints !== undefined) {
-      const m = members.find(x => x.phone === b.member.phone);
-      if (m) { m.points = Math.max(0, Number(serverPoints) || 0); save('posMembers', members); }
-    } else if (b.member?.phone && !wasSynced) {
-      const delta = (Number(b.redeemPoints) || 0) - (Number(b.earnedPoints) || 0);
-      upsertMember(b.member.phone, b.member.name, delta);
+    } else {
+      b.voided = true;
+      const waiting = queue.find(x => x.id === b.id);
+      if (waiting) waiting.voided = true;
+      adjust(b.lines, 1);
+      if (b.member?.phone) upsertMember(b.member.phone, b.member.name, (Number(b.redeemPoints) || 0) - (Number(b.earnedPoints) || 0));
     }
     save('posQueue', queue); save('posBills', bills); save('posProducts', products);
     drawQueue(); drawBills(); drawShift(); drawMember(); search();
+    if (!b.synced) sendQueue(false);
   }
 });
 
@@ -623,6 +637,7 @@ $('scanBtn').onclick = startCamera;
 $('stopScan').onclick = stopCamera;
 
 $('clearCache').onclick = async () => {
+  if (!navigator.onLine) return alert('ตอนนี้ออฟไลน์ ถ้าล้างแคชอาจเปิดแอพไม่ได้');
   if (!confirm('ล้างแคชแอปและโหลดหน้าใหม่ใช่ไหม')) return;
   await stopCamera();
   if ('caches' in window) {
@@ -723,6 +738,17 @@ $('token').addEventListener('change', async () => {
 });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('pos-sw.js', { scope: './' }).catch(() => {});
 
+window.addEventListener('online', () => { status(); sendQueue(false); });
+window.addEventListener('offline', status);
+
+function showTab(n) {
+  document.querySelectorAll('[data-tab]').forEach((el, i) => { el.hidden = i !== n; });
+  document.querySelectorAll('#nav button').forEach((b, i) => b.setAttribute('aria-pressed', i === n));
+  if (n !== 0) stopCamera();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('#nav button').forEach((b, i) => { b.onclick = () => showTab(i); });
+
 const initM = getMember();
 if (initM) { $('mPhone').value = initM.phone; $('mName').value = initM.name; }
 $('ver').textContent = APP_VER;
@@ -730,6 +756,7 @@ updateSyncInfo();
 drawCart(); drawQueue(); drawBills(); drawShift(); drawMember();
 if (!$('token').value) {
   $('connBox').open = true;
+  showTab(2);
   cloudState = 'ยังไม่ได้ใส่ API_TOKEN';
   status();
 } else {
